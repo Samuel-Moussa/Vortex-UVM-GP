@@ -11,7 +11,43 @@
 
 > Samuel `/compact`s every phase to save credits. This block is the cold-start entry point: a fresh session reads it and continues without re-deriving. Keep it current — when a milestone lands, move the marker and record what changed.
 
-**▶▶▶▶▶ RESUME HERE — 2026-09-11 (LATEST). `COVERAGE_RUN_CHECKLIST_20260909.md` IS NOW FULLY
+**▶▶▶▶▶▶ RESUME HERE — 2026-09-27. BLOCK 1 OF THE INTEGRITY-FIXES PLAN EXECUTED (Opus-planned,
+Sonnet-executed, pending Opus 5.5 review).** Context: a verified sweep of `VERIFICATION_PLAN_v2.md`
+§3–§7 and `docs/RTL_OBSERVATIONS.md` (session of 2026-09-20/23/27) found the riscvISACOV L1
+gap-hunt's 99.17% figure resting on a shim defect wider than first disclosed, and three of the
+plan's own §7 sign-off criteria unmet in the standard regression. Plan: `magical-booping-beaver`
+(local, not committed as a repo file). Done this block:
+- **OBS-069 CORRECTED** (`docs/RTL_OBSERVATIONS.md`): the 2026-09-23 RESOLUTION's "load rd stale
+  at commit" mechanism cannot explain a **CSR** result — CSR data has no async path
+  (`VX_csr_unit.sv:164-176`) — yet `csrrwi`/`csrrci` scored the wrong `cp_rd_sign` bin on the
+  same isolated UCDB. Blast radius retracted from "15 bins, non-load unaffected" to **all
+  value-derived L1 coverpoints**, count pending Block 2 E1. Three hypotheses (H1 sampling lag,
+  H2 cross-warp/lane aliasing, H3 original load-staleness) filed with `file:line`, none yet
+  distinguished.
+- **§7.5 (liveness vacuity) CLOSED**: `vortex_scoreboard.svh` now emits a distinct
+  `LIVENESS-ONLY PASS` verdict when 0 memory comparisons ran but a console check matched
+  (`hello`/`fibonacci`-class runs), instead of the same "SIMULATION PASSED" text as a real
+  DUT-vs-SimX equivalence result. `run_suite.sh`'s verdict line now reports the
+  equivalence-checked/liveness-only split. Verified live: `hello` → LIVENESS-ONLY PASS, exit 0;
+  `vecadd_lite` → SIMULATION PASSED, 9915 cycles; both Gate-0 negative tests still RED at
+  `0x800075d8`.
+- **§7.3/§7.4 (guards + lockstep not in standard regression) — still OPEN**, deferred to Block 2
+  item B (lockstep/guard-phase wiring into `run_suite.sh`) — not started this block.
+- **D — conservative caveat added, no new percentage published.** Every doc location quoting
+  99.17%/477/481 (`README.md`, `VERIFICATION_PLAN_v2.md`, both riscvISACOV docs, the xlsx test
+  plan, the Dossier, the 09-07 roadmap) now carries the OBS-069 caveat or a SUPERSEDED pointer.
+  Confirmed with `file:line` before writing: `cp_asm_count` keys on `ins.ins_str` (disassembly
+  string) and immediate fields on `get_imm()`/`get_spimm()` (also disassembly-string parsing) —
+  neither reads the shim's `x_wdata` — so "opcode-reached and immediate-field bins are
+  unaffected" is provable and was kept.
+- **OBS-061 #2 (D-extension dilution) — reconciled**: FW-6/G3's "dilutes every coverage number"
+  claim is disproved (D hardware is EOTH-excluded already, as third-party FP IP, for unrelated
+  reasons); FW-4 marked closed on the AXI-error half (OBS-057, 166/166) and N/A on the
+  exception half (OBS-062, no trap RTL exists to stimulate).
+**▶ NEXT:** Opus 5.5 review of this block, then Block 2 E1 — diagnostic runs (R0–R4, isolating
+H1/H2/H3) before any shim fix is written. Do not start Block 2/3 without that review.
+
+**▶▶▶▶▶ RESUME HERE — 2026-09-11. `COVERAGE_RUN_CHECKLIST_20260909.md` IS NOW FULLY
 CLOSED — every item, including SIGN, is done.** Final state: **`docs/coverage/SIGN_20260911.md`**
 is the merged sign-off report; read it first for the complete picture (pass rate, per-config
 coverage vs goal, D-matrix status, T-cache/T-exc dispositions) rather than re-deriving from
@@ -1597,11 +1633,15 @@ verified" or "we stressed the design"** — neither is currently supportable (se
   across configs, so each needs independent closure. **Now compute time, not engineering** —
   the terminal-control work (2026-08-06) already made every knob settable.
 
-- **FW-4 — Error/exception axis (currently ABSENT).** AXI `bresp`/`rresp` were waived as
-  *"TB always OKAY, no error-inject test"* — so there is **zero evidence** about behaviour when
-  something goes wrong. Add a plusarg-gated slave error-injection mode (infrastructure already
-  exists from the throttle/flood modes in `axi_driver.svh`), un-waive those coverpoints, and
-  close the open **T-exc** checklist item.
+- **FW-4 — Error/exception axis. ✅ CLOSED (AXI half) / N/A (exception half).** AXI
+  `bresp`/`rresp` were waived as *"TB always OKAY, no error-inject test"*; a plusarg-gated slave
+  error-injection mode (`+AXI_INJECT_ERR`) now exists and un-waives those coverpoints —
+  **166/166 assertion firings, OBS-057** (`docs/RTL_OBSERVATIONS.md`). The exception-handling
+  half of this axis does **not** close the same way: **T-exc is N/A, not open** — Vortex has no
+  trap/exception RTL to stimulate at all (**OBS-062**: every trap CSR write is a literal no-op,
+  `VX_csr_data.sv:135-144`; misaligned access is a simulation-only `` `RUNTIME_ASSERT ``, not a
+  resumable hardware trap, `VX_lsu_slice.sv:185-191`; no `mcause`/trap-vector dispatch exists in
+  `hw/rtl/core/`). Stimulating it would trip Gate-0's honest error gate, not populate coverage.
 
 - **FW-5 — X-propagation, randomized reset, gate-level.** Reset is a single deterministic
   sequence. X-prop is likely to find real bugs here — INV-2 already established that the base
@@ -1625,9 +1665,15 @@ verified" or "we stressed the design"** — neither is currently supportable (se
   - **G2** exceptions/errors: only `cp_ebreak` (a status bit); no illegal-instruction,
     misaligned or bus-error coverage (couples with FW-4).
   - **G3** double-precision FP: `EXT_D_ENABLE` **is** in `flists/vortex_rtl.flist` (hardware is
-    built) but kernels compile `-march=rv32imaf` and riscv-dv targets `rv32im` — **built and
-    never stimulated by any path**, so it dilutes every coverage number. Either stimulate it or
-    drop the extension from the build.
+    built) but kernels compile `-march=rv32imaf` and riscv-dv targets `rv32im` — built and
+    never stimulated by any path. **⚠ CORRECTED 2026-09-23 (OBS-061 ADDENDUM #2,
+    `docs/RTL_OBSERVATIONS.md`) — the "dilutes every coverage number" claim is disproved, not
+    confirmed.** The FP64 datapath `FLEN=64` elaborates lives entirely inside `fpnew_*`/
+    `VX_fpu_fpnew`, already **EOTH-excluded** (`gen_coverage_exclude.sh:84,89`) as third-party IP
+    for unrelated reasons — so it is already outside the counted denominator. The only exposure
+    outside that exclusion is one decode case, `VX_decode.sv:404-411` (`` `ifdef FLEN_64 ``
+    FCVT.S.D/FCVT.D.S), bounded at **<0.05% of Total**. Stimulate it or drop the extension if
+    desired for other reasons, but not to fix a dilution — there isn't one.
   - **G4** reset/init sequencing (with FW-5) · **G5** cross-cluster arbitration (with FW-7).
   **NOT a gap:** atomics — `EXT_A_ENABLE` is absent from the RTL flist, so the A extension is out
   of scope by configuration, not untested.

@@ -273,6 +273,12 @@ Five banks; each is one consistent compile, verified by re-reading the banked co
 > way (OBS-068, OBS-069). Do not blend these two rows or treat 99.17% as having
 > superseded 82.71% — they are different bin-count scopes until the 3,250-row's
 > source is found.
+>
+> **⚠ 477/481 as measured. A shim sampling defect (OBS-069, correction
+> 2026-09-27) makes the register-value coverpoints untrustworthy; the figure is
+> under re-measurement. Opcode-reached (`cp_asm_count`) and immediate-field
+> bins are unaffected by the defect** (see
+> `docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION).
 
 > **Coverage-exclusion integrity is enforced, not asserted.** Every waiver is
 > generated per-configuration from elaborated RTL parameters with a `file:line`

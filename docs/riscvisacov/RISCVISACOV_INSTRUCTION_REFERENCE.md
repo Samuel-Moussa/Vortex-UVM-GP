@@ -6,7 +6,11 @@ actually builds and runs — what the instruction does, what the covergroup chec
 *in this project's build specifically* (not the vendor's full theoretical catalog —
 see §1), and its current measured status in the banked
 `vortex_uvm_env/cov/isacov_gaphunt/merged_excl_isa.ucdb` (2026-09-20, after the
-round-3 gap-hunt: 477/481 = 99.17%, see `RISCVISACOV_STATUS.md`).
+round-3 gap-hunt: 477/481 = 99.17%, see `RISCVISACOV_STATUS.md`). **⚠ 477/481 as
+measured. A shim sampling defect (OBS-069, correction 2026-09-27,
+`docs/RTL_OBSERVATIONS.md`) makes the register-value coverpoints untrustworthy; the
+figure is under re-measurement. Opcode-reached (`cp_asm_count`) and immediate-field
+bins are unaffected by the defect.**
 
 Source of truth for every row: `third_party/riscvISACOV/source/coverage/
 RV32I_coverage.svh` (RV32I, Imperas-authored, unmodified) and
@@ -215,7 +219,7 @@ round.
 |---|---:|---:|---|
 | RV32I | 39 | 301/303 | `jalr` imm (2 open, deliberately deferred) |
 | RV32M | 8 | 80/80 | ✅ complete |
-| RV32Zicsr | 6 | 46/48 | `csrrci`/`csrrwi` rd_sign/neg (2 open, unexplained) |
+| RV32Zicsr | 6 | 46/48 | `csrrci`/`csrrwi` rd_sign/neg (2 open, attributed to OBS-069 shim defect, corrected 2026-09-27) |
 | RV32F | 26 | 50/50 | ✅ complete |
 | RV32Zifencei | 1 | excluded (structural, `OBS-050`) | — |
-| **Total** | **80** | **477/481** | **99.17%** |
+| **Total** | **80** | **477/481** | **99.17% ⚠ register-value coverpoints under re-measurement (OBS-069 correction 2026-09-27)** |

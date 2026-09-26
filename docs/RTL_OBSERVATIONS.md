@@ -23,6 +23,27 @@ not scattered across per-fix docs.
 
 ---
 
+## R↔OBS index
+
+The presentation deck (`SAMUEL_Vortex_UVM_DEFENCE_FINAL_audited.pptx`) numbers findings
+`R1`…`R10`; this project's own numbering is `OBS-NNN`. Mapping, added 2026-09-27 so a deck
+ID is findable here:
+
+| deck ID | this file |
+|---|---|
+| R1 | OBS-012 |
+| R2 | OBS-011 |
+| R3 | OBS-013 |
+| R4 | OBS-025 |
+| R5 | OBS-001 |
+| R6 | OBS-003 |
+| R7 | OBS-006 |
+| R8 | OBS-002 |
+| R9 | OBS-057 |
+| R10 | OBS-045 |
+
+---
+
 ## Log
 
 ### OBS-001 — DUT commits out of program order (per warp)
@@ -3897,3 +3918,238 @@ previously caught, referenced in `docs/coverage/COVERAGE_RUN_CHECKLIST_20260909.
 directly on the RTL's `lhu` writeback data (not the RVVI/ISACOV trace path) and
 compare against what the shim reports for the same retirement, to localize which
 side is wrong.
+
+## OBS-069 RESOLUTION — ROOT-CAUSED 2026-09-23: the ISACOV shim reads load `rd` from the commit arbiter, where load data is structurally stale; it never overlays the LSU probe that lockstep uses
+
+**Class:** TB/INSTRUMENTATION DEFECT in the riscvISACOV (L1) sampling path — **NOT**
+a DUT defect and **NOT** a vendor-model defect · **Disposition: ROOT-CAUSED, fix
+not yet applied** · **Method:** static source trace + a predictive empirical test,
+no new simulation run.
+
+**The mechanism, cited.** The RVVI shim takes the destination-register value for
+*every* retirement — loads included — straight from the commit arbiter:
+```systemverilog
+r_x_wdata[h][ridx] = commit_arb_if[0].data.data[l][XLEN-1:0];   // :200
+```
+(`Vortex/sim/uvmsim/isacov/vortex_rvvi_shim.sv:200`, FP twin at `:196`), and then
+samples coverage **synchronously in the same block** (`cov.sample(1'b0, h, 0, d);`
+at `:206`) — so it structurally cannot wait for a load's real value to arrive.
+
+But commit-arb `data` is *known* not to carry the load result. This project's own
+LSU probe says so in its header, citing OBS-002:
+
+> "Load *data* is NOT observable at the commit-arb tap (OBS-002): loads finish via
+> the async LSU memory-response path and the commit `data` field carries a
+> **stale/uniform** value for `lw`."
+> — `Vortex/sim/uvmsim/tb/vx_lsu_probe.sv:24-26`
+
+The lockstep scoreboard solves this by overlaying the real per-lane load value from
+`VX_lsu_slice.result_if` onto the matching commit retirement **by uuid**
+(`vx_lsu_probe.sv:33-38`). **The ISACOV shim performs no such overlay** — a grep of
+`vortex_rvvi_shim.sv` for `lsu`/`writeback`/`result_if` returns no data-path
+reference at all. ⇒ Every riscvISACOV coverpoint derived from a **load's** `rd`
+value is scored on stale commit-path data, not on the value the load produced.
+
+**Predictive test, and it passed.** If the cause is stale commit data rather than
+anything specific to `lhu`, then `lbu` — the *other* zero-extending load, and the
+only other instruction whose `cp_rd_sign/neg` bin is architecturally impossible —
+must show the same impossible hits. Measured on `cov/isacov_gaphunt/merged.ucdb`
+(`vcover report -cvg -details`, no re-simulation):
+
+| covergroup | `cp_rd_sign` neg | pos | zero | neg architecturally possible? |
+|---|---|---|---|---|
+| `rv32i_lbu_cg` | **43** | 195 | 129 | **NO** — zero-extends, max `0xFF` |
+| `rv32i_lhu_cg` | **355** | 1187 | 250 | **NO** — zero-extends, max `0xFFFF` |
+| `rv32i_lb_cg`  | 699 | 678 | 415 | yes (sign-extends) |
+| `rv32i_lh_cg`  | 1110 | 960 | 538 | yes (sign-extends) |
+| `rv32i_lw_cg`  | 18436 | 23025 | 10292 | yes |
+
+Both zero-extending loads show impossible negatives; the three sign-extending loads
+show nothing anomalous **because a wrong value is indistinguishable from a right one
+there** — which is precisely why the defect stayed invisible until a bin existed that
+architecture forbids. (`lhu` neg was 186 when OBS-069 was filed; it is 355 now, the
+bank having grown with round-3 `isacov_fill` stimulus. The count moving with load
+volume is itself consistent with the stale-data mechanism.)
+
+**What this corrects in OBS-069's own text.** That entry listed three candidate
+mechanisms — (a) shim snapshot timing, (b) lane/hart mux picking up a stale value,
+(c) the vendor `add_rd()`/`get_gpr_num()` path — and said none had been investigated.
+The answer is (b), but more specifically than the entry guessed: not a *lane* mux
+error, a **source** error — the shim is reading the correct lane of the wrong signal,
+and the correct signal (`vx_lsu_probe`) already exists and is already bound. OBS-069's
+own suggested follow-up ("bind a probe directly on the RTL's `lhu` writeback data … and
+compare against what the shim reports") describes a probe **this repo already has**;
+only the shim's use of it is missing.
+
+**Blast radius — real, bounded, and it touches a headline number.** Affected:
+`cp_rd_sign` on all five RV32I loads (`lb`, `lh`, `lw`, `lbu`, `lhu`) = **15 bins**
+of the **481-bin** EOTH denominator behind the quoted **99.17%** L1 figure — ~3.1%
+of that denominator, scored on data that does not come from the instruction being
+scored. `flw` has not been checked (the vendored
+`third_party/riscvISACOV/source/coverage/` ships RV32I only; the F/M/Zicsr sources
+live under `isacov/gen`) and must be checked before the blast radius is called final.
+**Unaffected:** `cp_asm_count`, `cp_rs1_sign`, `cp_imm_value` and every non-load
+covergroup — those read fields the commit tap carries correctly.
+
+**Explicitly NOT affected: the lockstep result.** Lockstep overlays real LSU data by
+uuid (`vx_lsu_probe.sv:33-38`), so the reported 0-mismatch / 0-field-mismatch results
+are untouched by this and remain valid. This defect lives entirely in the L1 coverage
+sampling path. Stating that boundary precisely matters: this is a *coverage-integrity*
+finding, not a correctness finding.
+
+**Why the hits-invariant gate was right to refuse the 2026-09-20 exclusion.** That
+session proposed excluding `rv32i_lhu_cg/cp_rd_sign/neg` as structurally impossible
+and the gate refused it because real hits existed. Both were correct simultaneously,
+and the resolution is neither "exclude" nor "leave unexplained": the *hits are real
+samples of the wrong signal*. Excluding the bin would have hidden an instrumentation
+defect behind an architectural-impossibility argument that is true of the DUT and
+false of the measurement.
+
+**Fix (not applied — needs a plan and confirmation per CLAUDE.md rule 8).** Give the
+shim the same uuid-keyed LSU overlay the lockstep scoreboard already uses, i.e. defer
+`cov.sample()` for `wb` retirements whose value arrives on the LSU path, rather than
+sampling synchronously at commit. Until that lands, the honest scope for any L1 claim
+is: **ISA coverage excluding load `rd`-value coverpoints**, with these 15 bins
+declared as measured-on-an-invalid-source rather than counted or waived.
+
+## OBS-061 ADDENDUM — follow-up #2 ANSWERED 2026-09-23: the unstimulated D/FLEN=64 hardware does **not** dilute the frozen coverage banks; it is already outside the denominator as third-party IP
+
+**Scope:** answers *only* item 2 of OBS-061's four unscoped follow-ups ("whether
+unstimulated D-only logic is already excluded from the frozen code-coverage banks by
+an existing structural waiver"). Items 1, 3 and 4 remain open and untouched.
+**Method:** static source trace, no simulation.
+
+**OBS-061 was right that no D-specific waiver exists, and wrong about the
+consequence.** It recorded: *"checked `gen_coverage_exclude.sh` for any
+`EXT_D`/`FLEN`/double-precision citation: **none found**. This is an open risk to
+those exact numbers, not yet quantified."* The first half is confirmed — a grep of
+`Vortex/sim/uvmsim/scripts/gen_coverage_exclude.sh` for `flen|ext_d|double|fp64`
+returns nothing. But the risk does not follow, because the D hardware is excluded
+**anyway**, by a broader waiver that predates the question:
+
+```
+coverage exclude -du {fpnew_*}     -reason EOTH     # gen_coverage_exclude.sh:84
+coverage exclude -du VX_fpu_fpnew  -reason EOTH     # gen_coverage_exclude.sh:89
+```
+EOTH is defined in that script's own header (`:33`) as *"third-party IP, not the
+Vortex DUT (cvfpu, Berkeley HardFloat in TCU)"*. The FP64 datapath that `FLEN=64`
+elaborates lives inside cvfpu/`fpnew_*`, and its Vortex wrapper `VX_fpu_fpnew` is
+excluded alongside it. ⇒ **the D-widened logic is already out of the counted
+denominator**, for a reason that has nothing to do with D and would have applied
+regardless.
+
+**How much FLEN-dependent logic escapes that exclusion — the exposure, bounded.**
+A project-wide grep shows `FLEN` is consumed in exactly **three** RTL files:
+
+| file | uses | in the counted denominator? |
+|---|---|---|
+| `Vortex/hw/rtl/VX_config.vh` | 7 | definition only (`:69-81`), no logic |
+| `Vortex/hw/rtl/fpu/VX_fpu_fpnew.sv` | 3 | **no** — excluded EOTH (`:89`) |
+| `Vortex/hw/rtl/core/VX_decode.sv` | 1 | **yes** |
+
+`VX_config.vh:69-81` derives `EXT_D_ENABLE → FLEN_64 → FLEN 64`, and FLEN feeds **no
+onward derived macro** at this configuration: the only derivation downstream is
+`FPU_RV64F`, gated on `XLEN_64 && FLEN_32` (`:83-87`), which is false here
+(XLEN_32 + FLEN_64). So FLEN widens nothing outside the FPU — no register file, no
+commit path, no LSU.
+
+The entire remaining exposure is one decode case, `VX_decode.sv:404-411`:
+```systemverilog
+`ifdef FLEN_64
+    5'b01000: begin            // FCVT.S.D, FCVT.D.S
+        op_type = INST_OP_BITS'(INST_FPU_F2F);
+        `USED_FREG (rd); `USED_FREG (rs1);
+    end
+`endif
+```
+— a handful of statement/branch items against 4,434 statements and 2,817 branches at
+1CL, in two of the seven categories QuestaSim averages. **Upper bound on the dilution
+is ~0.1% of two categories, i.e. well under 0.05% of Total.**
+
+**Verdict: follow-up #2 is closed, favourably.** The frozen banks
+(1CL **94.72%**, 2CL **94.29%**) do not carry a hidden D-extension penalty. This
+removes a stated open risk from those exact numbers rather than leaving it hanging
+over them — and notably it means the honest response to *"doesn't unstimulated D
+hardware inflate your uncovered count?"* is **no, with a citation**, not *"we haven't
+quantified that."*
+
+**WHAT THIS DOES NOT ESTABLISH.** It does **not** answer whether FLEN=64 is
+*architecturally* reachable at RV32 (follow-up #1), whether SimX's `-DXLEN_32` build
+can desync from an FLEN=64 RTL register file in a way lockstep would feel
+(follow-up #3), or whether the D-capable build is an intentional forward-looking
+choice or an undocumented defect (follow-up #4). It establishes one thing only: the
+*coverage-denominator* consequence is negligible and already handled. It also does
+not make the blanket `fpnew_*` EOTH exclusion itself more or less defensible — that
+waiver excludes the entire FP datapath as third-party IP, which is a separate
+scope decision this project already took and already discloses.
+
+## OBS-069 CORRECTION — 2026-09-27: the "load rd is stale at commit" mechanism is unproven, and the defect is wider than 15 bins
+
+**Class:** correction to the 2026-09-23 OBS-069 RESOLUTION above — that entry is kept
+intact; this section supersedes its blast-radius and mechanism claims only.
+**Method:** measured counter-evidence on the same isolated UCDB (no new simulation run).
+
+**The RESOLUTION's own mechanism cannot explain a CSR result.** CSR data has no async
+path — `VX_csr_unit.sv:164-176` writes the CSR result into the same commit-arbiter
+`data` field the RESOLUTION already trusted for non-load instructions, in the same
+cycle. There is no LSU round-trip to be stale. Yet, measured on
+`vortex_uvm_env/cov/isacov_diag_20260927/R0_isacov_fill.ucdb` (copy of
+`cov/staging/kernel_launch_test_isacov_fill.ucdb`, `vcover report -cvg -details`, each
+covergroup sampled exactly once — `cp_asm_count count[1]` = 1/1 Covered on all three):
+
+| covergroup | `cp_rd_sign` bin hit | correct sign (immediate is architecturally negative on this stimulus) |
+|---|---|---|
+| `rv32zicsr_csrrsi_cg` | `neg`=1 | should be **neg** — matches, but see below |
+| `rv32zicsr_csrrwi_cg` | `pos`=1 | should be **neg** |
+| `rv32zicsr_csrrci_cg` | `zero`=1 | should be **neg** |
+
+Per the plan's stimulus record (`csrrsi` seed −6789, `csrrwi` −12345, `csrrci` −4321,
+all negative results), only `csrrsi` landed on the correct bin — `csrrwi` scored `pos`
+and `csrrci` scored `zero`, while DUT and SimX agree at
+`vortex_uvm_env/results/20260920/run_180439_kernel_launch_test/logs/simulation.log:24622`
+(`field_mismatch data : 0`). The DUT retired the right value; the L1 shim scored the
+wrong bin on two of the three ops. **This is not the load-staleness mechanism** — there
+is no async CSR writeback path for it to apply to.
+
+**Hypotheses (none yet distinguished — Block 2 E1 decides):**
+- **H1 — sampling lag.** `r_x_wb`/`r_x_wdata` are updated with blocking assignments
+  inside the same `always @(posedge clk)` block that immediately calls `cov.sample()`
+  (`Vortex/sim/uvmsim/isacov/vortex_rvvi_shim.sv:199-200` write, `:206` sample — same
+  always-block, same clock edge), while the covergroup model reads `rvvi.x_wb[h][0]` /
+  `rvvi.x_wdata[h][0]`, which are continuous `assign`s off `r_x_wb[h]`/`r_x_wdata[h]`
+  (`:112-113`). If the vendor coverage class latches the RVVI bus on a scheduling
+  region ordered before this block's blocking write settles, it can sample the
+  *previous* retirement's value. Not yet checked against
+  `RISCV_coverage_rvvi.svh`'s own sample-timing (file not yet located under
+  `third_party/riscvISACOV/` in this session — H1 file:line for that side is open).
+- **H2 — cross-warp/lane aliasing.** `h = base + l`, `base = sid*LANES`
+  (`vortex_rvvi_shim.sv:164,167`) — the hart index carries **socket and lane**, not
+  warp id. The R0 run was 4W×4T (1 socket, 1 core): every warp's lane 0 maps to the
+  same `h`, so a hart's snapshot can be overwritten by a different warp's retirement
+  before `cov.sample()` reads it for the warp that actually produced the value.
+- **H3 (original OBS-069, not excluded).** Load `rd` stale at commit
+  (`Vortex/sim/uvmsim/tb/vx_lsu_probe.sv:24-26`) remains a real, separately-proven
+  mechanism for loads specifically — it does not compete with H1/H2, it is additional.
+
+**Blast radius — retracted.** OBS-069 RESOLUTION's "15 bins … non-load covergroups
+unaffected" is **withdrawn**. A CSR op (no load in it at all) just showed the same
+failure class, so the defect is not load-specific. Retracted scope: **all
+value-derived L1 coverpoints** — `cp_rd_sign`, `cp_rs1_sign`, `cp_rs2_sign`, and any
+register-value bin sampled through this shim's `r_x_wdata`/`r_f_wdata` path — are
+potentially affected. Exact count is **pending Block 2 E1**, not assumed here.
+`cp_asm_count` (opcode-reached, keyed off the disassembled instruction word via
+`isacov_pkg::lookup(pc)`, not off `commit_arb_if[0].data`) is not implicated by this
+mechanism and is not retracted.
+
+**csrrci/csrrwi open bins — reattributed.** The `pos`/`zero` bins these two
+covergroups showed as "hit" are now attributed to this same shim defect class, not
+scored as legitimate stimulus coverage of a positive/zero CSR-immediate result.
+
+**Lockstep — still unaffected.** Lockstep overlays real per-lane data by uuid
+(`vx_lsu_probe.sv:33-38`) and does not go through this shim at all; the
+`field_mismatch data : 0` result cited above stands.
+
+**Disposition:** OPEN, diagnosis in progress (Block 2 E1: R0–R4 runs isolate H1 vs H2
+vs H3 by disabling each independently). Every L1 percentage published to date
+(project docs' 99.17%, and the earlier papers' 83.14%, both computed through this
+shim) must carry this caveat until E3 re-measures.

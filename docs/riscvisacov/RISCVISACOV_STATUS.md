@@ -279,6 +279,15 @@ counts, so each figure is double-listed by the report; the ratios are unaffected
 > DUT correctness bug, so this is most likely a sequencing/scheduling detail
 > in the generated code, not yet isolated. The provenance-gap disclosure above
 > (2026-09-09's 1,812/6,929 figure) still applies unchanged.
+>
+> **⚠ CORRECTION 2026-09-27 — the "root cause not found" framing above is
+> superseded.** The `csrrci`/`csrrwi` `cp_rd_sign/neg` open bins ARE now
+> attributed to a cause: the same L1 shim sampling defect documented in
+> `docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION. **477/481 as measured. A
+> shim sampling defect makes the register-value coverpoints untrustworthy; the
+> figure is under re-measurement. Opcode-reached (`cp_asm_count`) and
+> immediate-field bins are unaffected by the defect.** Do not quote 99.17%
+> without this caveat until Block 2 E3 re-measures.
 
 ### `cp_asm_count` — important, and a real granularity gain over our model
 
