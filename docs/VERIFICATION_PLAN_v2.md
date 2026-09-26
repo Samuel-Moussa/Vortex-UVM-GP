@@ -36,7 +36,8 @@ kernel `isacov_fill`, each individually verified 0 map misses / 0 word mismatche
 **78/80 covergroups from zero to real**, ending at 1,444/6,469 raw bins (22.32%) / 52.43%
 weighted, banked as **83.14%** (429/516, EOTH-excluded) and frozen that day.
 
-**⚠ SUPERSEDED 2026-09-20 — the 83.14% figure above is HISTORICAL, quote 99.17%.** Three
+**⚠ SUPERSEDED 2026-09-20 — the 83.14% figure above is HISTORICAL; the current figure is
+477/481 — quote it only with the OBS-069 caveat below.** Three
 more rounds of `isacov_fill` stimulus (register/immediate-value corners the 2026-09-06
 freeze didn't reach: offset loads/stores, ALU-immediate zero/negative literals, `and`/
 `sltu`/`div`/`rem`/`fcvt.*`/`blt` sign corners, `xori`/`lbu` immediate corners, CSR
