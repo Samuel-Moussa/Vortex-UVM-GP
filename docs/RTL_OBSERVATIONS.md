@@ -4261,3 +4261,36 @@ decisions" for the erratum/republish call.
 **Fix commit:** `45f3d1420` (Vortex submodule) — `isacov/vortex_rvvi_shim.sv`,
 `tb/vx_lsu_probe.sv` (LSU debug print only, no functional change). EUR exclusion:
 `e28126349` — `scripts/isacov_exclude.do`.
+
+## OBS-070 — `+LOCKSTEP_LOADFEED` defers the end-state compare past the negative tests' own synchronous check, making them fail for the wrong reason ⟨2026-09-27⟩
+
+**Class:** TB/INSTRUMENTATION — a real component interaction, not a DUT defect.
+**Disposition:** worked around (guard-scoped, not a code fix to the negative tests).
+
+**Found while wiring Block 3 B1** (making `LOCKSTEP=1 LOCKSTEP_LOADFEED=1` the
+suite-wide default). `negative_result_test`/`negative_dropped_store_test` call
+`check_results()` synchronously in `run_phase`, immediately after
+`wait_for_completion()` (`vortex_base_test.svh:167-168`), and that function reads
+`env.m_scoreboard.fault_injected` directly. But `vortex_scoreboard.svh:503-509`
+defers `compare_all_written()` — the function that actually flips the word and sets
+`fault_injected` — to `report_phase` whenever `endstate_feed_mode` is set (armed by
+`+LOCKSTEP_LOADFEED`, so it can compare against POST-FEED SimX data). `report_phase`
+runs strictly after `run_phase`, so under `LOCKSTEP_LOADFEED` the negative tests
+always see `fault_injected == 0` at the point they check it and fail with "fault was
+never injected (compare_all_written did not run; nothing to corrupt)" — a message
+that is misleadingly worded (the injection genuinely never ran yet, but not because
+anything is broken).
+
+**Measured, not inferred:** `negative_result_test` on `vecadd_lite` with `LOCKSTEP`/
+`LOCKSTEP_LOADFEED` inherited from the environment → `*** TEST FAILED ***`,
+`UVM_ERROR : 2` (`negative_result_test.svh:113` fires). The identical invocation
+with `env -u LOCKSTEP -u LOCKSTEP_LOADFEED` → `*** TEST PASSED ***`, exit 0, fault
+detected normally.
+
+**Disposition:** these two guards test the end-state scoreboard specifically, not
+lockstep, so `scripts/run_suite.sh`'s guard phase (Block 3 B2) runs them with
+`env -u LOCKSTEP -u LOCKSTEP_LOADFEED` explicitly, overriding the suite-wide
+`SUITE_LOCKSTEP=1` default. **Open, not fixed at the test-class level**: a cleaner
+fix would make `check_results()` await the deferred compare (e.g. poll
+`endstate_compared`) so these tests work correctly under lockstep too, but that is
+scope beyond wiring lockstep into the regression and is left for later.
