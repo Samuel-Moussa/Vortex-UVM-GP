@@ -11,6 +11,38 @@
 
 > Samuel `/compact`s every phase to save credits. This block is the cold-start entry point: a fresh session reads it and continues without re-deriving. Keep it current — when a milestone lands, move the marker and record what changed.
 
+**▶▶▶▶▶▶▶ RESUME HERE — 2026-09-27 (LATER). BLOCKS 2 (E1/E2/E3) AND THE EUR EXCLUSION DONE;
+DOC SWEEP LANDED. BLOCK 3 (B1-B4, lockstep-in-regression) NEXT.** Supersedes the block below it
+on the L1 number only — that block's Gate-0/§7.5/OBS-061 findings still stand.
+- **E1 (diagnostic, R0-R4) confirmed H1, left H2 untested** — Opus review #2 caught that my R2==R3
+  "H2 refuted" claim was wrong: the vendor's own per-hart `traceDataQ` (not this shim) is what
+  aliases across warps, and my r_x_wdata_by_wid overlay never touched it.
+- **E2 (fix, commit `45f3d1420`)**: H1 = unconditional `#0` before `cov.sample()` (rvviTrace fields
+  are `wire`, rvviTrace.sv:76-77; `sample()` reads them synchronously, RISCV_coverage.svh:46-47).
+  H2 = hart keyed on `(wid, sid, lane)`, `NHART = NUM_WARPS*NUM_THREADS`, closing the vendor's
+  aliased trace-queue row structurally. Verified NHART widening does not multiply covergroup
+  instances (`coverage` class instantiated once per shim regardless of NHART). R5 (isacov_fill
+  alone) isolated exactly 17 `cp_rs1_sign`/`cp_rs2_sign` bins to H2, 0 `cp_rd_sign` bins (H1
+  already sufficient there) — a clean, mechanism-matched result.
+- **E3 (8-program core set, `cov/isacov_gaphunt_shimfix_20260927/`)**: `vecadd_lite`, `fpu_test`,
+  `div_edge`, `csr_probe`, `sfu_masks`, `isa_probe`, `fpu_mt`, `isacov_fill`+LOCKSTEP+LOADFEED, one
+  compile, all 8 PASSED/0 UVM_ERROR/0 word-mismatches/sampled>0. Result **436/481 = 90.64%**
+  before the new EUR; **436/479 = 91.02% (94.80% weighted) after** — protected `cov/isacov_gaphunt/`
+  and every `cov/bank_*` verified byte-identical by mtime before/after.
+- **EUR exclusion (commit `e28126349`)**: `rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` now read 0 hits (the
+  2026-09-20 attempt the hits-invariant gate correctly refused, 186 hits then) — re-applied,
+  zero-extending-load ISA citation, gate holds (1,381→1,381 hits unchanged).
+- **Doc sweep**: every `README.md`/`VERIFICATION_PLAN_v2.md`/riscvISACOV-doc/xlsx location quoting
+  99.17% now says SUPERSEDED with the current figure; `docs/RTL_OBSERVATIONS.md` carries
+  § OBS-069 FINAL ATTRIBUTION (H1 confirmed, H2 confirmed, H3 inconclusive-not-needed, disposition
+  FIXED). Published papers (83.14%, same shim) are noted as affected but **not edited** — deferred
+  decision, `docs/paper/*.tex` untouched.
+**▶ NEXT:** Block 3 (B1-B4) — wire `LOCKSTEP=1 LOCKSTEP_LOADFEED=1` into the standard suite by
+default, add the four-guard non-vacuity phase (`negative_result_test`, `negative_dropped_store_test`,
+`LOCKSTEP_INJECT=1`, `misalign_neg` — confirm the last one exists before assuming it), fix
+`lockstep_sweep_2cl.sh`'s tier2 feed flag, prove the guard phase fires RED with a small standalone
+mode before any full suite run. Code-only this pass, no suite run.
+
 **▶▶▶▶▶▶ RESUME HERE — 2026-09-27. BLOCK 1 OF THE INTEGRITY-FIXES PLAN EXECUTED (Opus-planned,
 Sonnet-executed, pending Opus 5.5 review).** Context: a verified sweep of `VERIFICATION_PLAN_v2.md`
 §3–§7 and `docs/RTL_OBSERVATIONS.md` (session of 2026-09-20/23/27) found the riscvISACOV L1

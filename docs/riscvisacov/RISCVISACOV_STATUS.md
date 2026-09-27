@@ -268,7 +268,7 @@ counts, so each figure is double-listed by the report; the ratios are unaffected
 > |---|---|---|
 > | raw (everything) | 1,664/6,469 | 25.72% |
 > | + EUR structural | 1,664/6,432 | 25.87% (hits-invariant, gated) |
-> | **+ EOTH `*_reg_assign` excluded** | **477/481** | **99.17%** (99.57% weighted) |
+> | **+ EOTH `*_reg_assign` excluded** | **477/481** | **99.17%** (99.57% weighted) ⚠ SUPERSEDED 2026-09-27, see below |
 >
 > Validated: `TEST PASSED`, 0 UVM/RTL errors, **LOCKSTEP byte-exact**
 > (11,644/11,644 matched, 0 mismatches, 0 orphans). **4 bins remain open:**
@@ -284,10 +284,67 @@ counts, so each figure is double-listed by the report; the ratios are unaffected
 > superseded.** The `csrrci`/`csrrwi` `cp_rd_sign/neg` open bins ARE now
 > attributed to a cause: the same L1 shim sampling defect documented in
 > `docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION. **477/481 as measured. A
-> shim sampling defect makes the register-value coverpoints untrustworthy; the
-> figure is under re-measurement. Opcode-reached (`cp_asm_count`) and
-> immediate-field bins are unaffected by the defect.** Do not quote 99.17%
-> without this caveat until Block 2 E3 re-measures.
+> shim sampling defect makes the register-value coverpoints untrustworthy.**
+
+> **⚠ SUPERSEDED AGAIN 2026-09-27 — the shim is fixed (commit `45f3d1420`) and
+> the bank is re-measured. 477/481 = 99.17% is HISTORICAL; the current figure
+> is 436/479 = 91.02% (94.80% weighted).**
+>
+> Two independent defects in `isacov/vortex_rvvi_shim.sv` were scoring
+> register-value coverpoints on wrong data:
+> - **H1 (sample-timing race):** `rvviTrace`'s `x_wdata`/`x_wb` fields are
+>   `wire`s driven by continuous assign; `cov.sample()` read them
+>   synchronously with no scheduling point of its own, so a blocking write
+>   could race the wire settling. Fixed with an unconditional `#0` between
+>   the write and `cov.sample()`.
+> - **H2 (cross-warp hart aliasing):** hart was keyed on `(sid, lane)` only,
+>   so every warp on the same SIMD lane shared ONE row of riscvISACOV's own
+>   per-hart trace queue (`traceDataQ[hart][issue]`) — a different warp's
+>   retirement could silently supply another warp's "previous" operand
+>   snapshot. Fixed by keying the hart on `(wid, sid, lane)` too
+>   (`NHART = NUM_WARPS*NUM_THREADS`).
+>
+> Re-run: the full 8-program core set (`vecadd_lite`, `fpu_test`, `div_edge`,
+> `csr_probe`, `sfu_masks`, `isa_probe`, `fpu_mt`, `isacov_fill`
+> +LOCKSTEP+LOCKSTEP_LOADFEED), one compile, `cov/isacov_gaphunt_shimfix_20260927/`.
+> Every run: TEST PASSED, 0 UVM_ERROR, ISACOV word MISMATCHES 0, lockstep
+> field_mismatch{PC,rd,data,LOAD} all 0.
+>
+> | stage | bins | coverage | weighted |
+> |---|---|---|---|
+> | raw (everything) | 1,381/6,469 | 21.34% | 52.92% |
+> | + EUR (structural, hits-invariant: 1,381→1,381 unchanged) | 1,381/6,430 | 21.48% | 57.03% |
+> | **+ EOTH (current figure)** | **436/479** | **91.02%** | **94.80%** |
+>
+> `rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` now independently read 0 hits (the
+> 2026-09-20 EUR attempt the hits-invariant gate correctly refused, 186 hits
+> then) and are EUR-excluded (zero-extending loads, architecturally
+> impossible to be negative) as of this session.
+>
+> **45 bins changed covered-status vs the 477/481 lineage** (43 lost, 2
+> gained; net −41 = 477−436, exact):
+>
+> | family | bins | direction | attribution |
+> |---|---|---|---|
+> | `cp_rd_sign` | 16 | 14 covered→0 (false positives removed); 2 (`csrrci`,`csrrwi`) 0→1 (newly correct) | **H1** |
+> | `cp_rs1_sign` | 19 | all covered→0 (false positives removed) | **H2** |
+> | `cp_rs2_sign` | 10 | all covered→0 (false positives removed) | **H2** |
+> | `cp_imm_value` | 0 | unaffected, as predicted | — |
+>
+> **43 bins remain open** (down from 45 — the 2 lbu/lhu bins moved to
+> excluded, not open): the 41 register-value bins above that regressed to
+> honestly-0 (RV32I ALU/shift/logic `andi`,`auipc`,`or`,`ori`,`sll`,`slt`,
+> `slti`,`sra`,`srl`,`xor`; branches `bge`,`blt`,`bltu`; RV32M `mul`,`mulh`,
+> `mulhsu`,`mulhu`; RV32F `fcvt.s.w`,`fcvt.w.s`,`fmv.w.x`; Zicsr `csrrc`,
+> `csrrw`) plus the 2 unrelated, pre-existing, deliberately-deferred
+> `rv32i_jalr_cg/cp_imm_value` neg/pos bins. Full attribution and evidence:
+> `docs/RTL_OBSERVATIONS.md` § OBS-069 FINAL ATTRIBUTION.
+>
+> **These 41 bins are not a regression** — they were never legitimately
+> covered; the shim was scoring them on stale/aliased data. Closing them for
+> real needs targeted stimulus or further root-causing, not a shim fix — this
+> is now honest, uncovered surface, disclosed rather than hidden behind a
+> defective 99.17%.
 
 ### `cp_asm_count` — important, and a real granularity gain over our model
 

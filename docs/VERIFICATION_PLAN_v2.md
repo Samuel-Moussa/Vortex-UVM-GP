@@ -57,12 +57,20 @@ unexplained `csrrci`/`csrrwi` `cp_rd_sign/neg` bins (same open status as OBS-069
 DUT bug, root cause not yet isolated).
 
 **⚠ CORRECTION 2026-09-27 — 477/481 as measured. A shim sampling defect (OBS-069,
-correction 2026-09-27) makes the register-value coverpoints untrustworthy; the figure is
-under re-measurement. Opcode-reached (`cp_asm_count`) and immediate-field bins are
-unaffected by the defect** — see `docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION for the
-measured counter-evidence (a CSR op, not a load, showed the same wrong-bin symptom, which
-rules out the load-staleness mechanism the OBS-069 RESOLUTION entry named). Do not quote
-99.17% without this caveat until Block 2 E3 re-measures.
+correction 2026-09-27) makes the register-value coverpoints untrustworthy** — see
+`docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION for the measured counter-evidence (a CSR
+op, not a load, showed the same wrong-bin symptom, which rules out the load-staleness
+mechanism the OBS-069 RESOLUTION entry named).
+
+**436/479 = 91.02% (94.80% weighted), re-measured 2026-09-27 on the fixed shim (OBS-069);
+supersedes 477/481 = 99.17% (historical, SUPERSEDED).** The shim's two real defects (H1:
+sample-timing race; H2: cross-warp hart aliasing) were fixed in commit `45f3d1420` and the
+full 8-program core set (`vecadd_lite`, `fpu_test`, `div_edge`, `csr_probe`, `sfu_masks`,
+`isa_probe`, `fpu_mt`, `isacov_fill`) was re-run and re-merged
+(`cov/isacov_gaphunt_shimfix_20260927/`). `rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` now read 0
+hits (architecturally correct for zero-extending loads) and are EUR-excluded. Full
+attribution and the delta table: `docs/RTL_OBSERVATIONS.md` § OBS-069 FINAL ATTRIBUTION;
+round-by-round detail: `riscvisacov/RISCVISACOV_STATUS.md`.
 
 **2 covergroups remain permanently 0% by construction, not stimulus gaps, unchanged by
 the above** — `rv32zifencei_fence_i_cg` (`fence.i` decodes identically to `fence`,
@@ -79,11 +87,11 @@ gated classes that are never merged into one number (current, 2026-09-20 figures
 |---|---|---|---|
 | raw | 1,664/6,469 | 25.72% | everything, including register-index bins |
 | **+ EUR** (structurally unreachable) | 1,664/6,432 | 25.87% | `fence_i_cg`/`nop_cg` + 35 new classes added 2026-09-20 (CSR-value field mis-wiring, OBS-068's branch/`jal` parsing bug, unsigned shamt/upper-imm fields, PC-valued registers always negative at this project's fixed link base); **hits-invariant, gated and proven** — denominator only |
-| **+ EOTH** (not a claimed target) | **477/481** | **99.17%** (99.57% weighted) ⚠ under re-measurement, OBS-069 correction 2026-09-27 | register-index (`*_reg_assign`) bins excluded per W-13 |
+| **+ EOTH** (not a claimed target) | **477/481** | **99.17%** (99.57% weighted) ⚠ SUPERSEDED 2026-09-27, see below | register-index (`*_reg_assign`) bins excluded per W-13 |
+| **+ EOTH, re-measured on the fixed shim (2026-09-27) — current figure** | **436/479** | **91.02%** (94.80% weighted) | `rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` also EUR-excluded (zero-extending loads, now 0 hits) |
 
-**The 99.17% figure is the defensible headline, and it must always be quoted with the
-statement that register-index bins are excluded and why — and, as of 2026-09-27, with
-the OBS-069 correction caveat above (register-value coverpoints under re-measurement).** `*_reg_assign` is ~92% of the
+**436/479 = 91.02% is the current defensible headline, and it must always be quoted with
+the statement that register-index bins are excluded and why.** `*_reg_assign` is ~92% of the
 raw denominator and is *not* structurally unreachable — it is reachable with different
 stimulus, and is excluded as a scope decision (uniform-indexed banked RAM, no per-index
 logic; register allocation is a compiler property, not a DUT property). Claiming it as
@@ -94,8 +102,8 @@ COVERAGE_RUN_CHECKLIST_20260909.md` (2026-09-09) separately cites an even LARGER
 measurement of this same bank file — 1,812/6,929 raw bins (26.15%) — implying more
 stimulus was merged in between the 2026-09-06 freeze and 2026-09-09. That larger bank is
 not on disk as of 2026-09-20 (UCDBs are not git-tracked) and its source runs could not be
-located. 99.17% (⚠ under re-measurement, OBS-069 correction 2026-09-27) is a verified,
-reproducible improvement over the 2026-09-06 baseline this
+located. 99.17% (⚠ SUPERSEDED 2026-09-27 — current figure 436/479 = 91.02%, see above) was a
+verified, reproducible improvement over the 2026-09-06 baseline this
 session actually found on disk (429/516) — it is NOT confirmed to be an improvement over
 the since-lost 2026-09-09 measurement, since that bank's contents are unknown.
 
@@ -156,7 +164,7 @@ self-check (C-SENT) is **IMPLEMENTED-UNVERIFIED** — the DUT graded its own hom
 | **C-LOCK** | Per-instruction lockstep vs SimX | **`+LOCKSTEP_INJECT` — PROVEN: 1 injection → exactly 1 `field_mismatch data`** (v1's D-8 said this was unwired; it is wired at `tb/vx_commit_probe.sv:60,116-118`) |
 | **C-SVA** | 40 concurrent assertions (AXI / mem / DCR / status) | assertion-fire evidence captured |
 | **C-RAL** | DCR register model + backdoor probe | `+DCR_RAL_INJECT` |
-| **C-ISA** | **third-party ISA coverage (riscvISACOV) — 99.17%, updated 2026-09-20 ⚠ under re-measurement (OBS-069 correction 2026-09-27)** | targeted per-program gap-hunt (`cov/isacov_gaphunt/`, kept separate from the frozen suite banks): **ISA-behaviour coverage 477/481 bins = 99.17%, 99.57% weighted** (up from the 2026-09-06 freeze's 83.14%, see §1 for the round-by-round history), register-index bins excluded by documented scope decision (W-13); 78/80 covergroups real, 4 residual bins honestly open; 0 map misses / 0 word mismatches on every run (see OBS-056, OBS-068, OBS-069). **A shim sampling defect makes the register-value coverpoints untrustworthy** (`cp_asm_count`/immediate-field bins unaffected); re-measurement pending Block 2 E3. |
+| **C-ISA** | **third-party ISA coverage (riscvISACOV) — 436/479 = 91.02% (94.80% weighted), re-measured 2026-09-27 on the fixed shim (OBS-069); supersedes 99.17% (historical)** | targeted per-program gap-hunt (`cov/isacov_gaphunt_shimfix_20260927/`, kept separate from the frozen suite banks and from the superseded `cov/isacov_gaphunt/`): the L1 shim had two real defects (H1 sample-timing race, H2 cross-warp hart aliasing, fixed commit `45f3d1420`) that fabricated register-value hits — 99.17%/477/481 was scored on the defective shim. Re-run on the 8-program core set, register-index bins excluded by documented scope decision (W-13), `rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` now EUR-excluded (0 hits, zero-extending loads); 78/80 covergroups real; 0 map misses / 0 word mismatches on every run (see OBS-056, OBS-068, OBS-069 FINAL ATTRIBUTION). |
 | **C-ASSERT-GATE** | RTL runtime assertions counted into the verdict | `misalign_neg` — must report FAILED |
 
 ---
@@ -347,7 +355,7 @@ fail"* — which is a stronger, and true, claim.
 | **W-10** | Unaligned data access | Not implemented: RTL asserts, no trap, access silently torn | `VX_lsu_slice.sv:189`, OBS-013, `misalign_neg` |
 | **W-11** | Trap-cause / interrupt coverage | No trap architecture exists | no trap logic in `VX_decode.sv` / `VX_csr_data.sv`; `mcause` is a bare number at `VX_types.vh:59` |
 | **W-12** | L1 ISA coverage of Vortex custom ops (SFU, VOTE/SHFL, TCU, Zicond) | No third-party model covers them and none can — Zicond has no dvplan in riscvISACOV at all | `riscvisacov/RISCVISACOV_STATUS.md` §2 |
-| **W-13** | L1 `*_reg_assign` (92% of the L1 denominator) | Register *allocation* is a compiler property, not a DUT property; Vortex's GPR file is a uniformly-indexed banked RAM with no per-index logic | `riscvisacov/RISCVISACOV_STATUS.md` §6c — quote **99.17%** (477/481, EOTH-excluded), never the bare raw figure. *(Corrected 2026-09-07: this row previously said "42.6%/10.3%" — stale numbers from before the L1 gap-hunt campaign updated the headline in §1–§2 of this same document. Two different figures for the same waiver was itself the integrity bug. Corrected again 2026-09-20: the 2026-09-06-frozen 83.14% figure this row quoted was itself superseded the same day the freeze was lifted — see §1's history table and `riscvisacov/RISCVISACOV_INSTRUCTION_REFERENCE.md` for per-instruction detail. Corrected again 2026-09-27: 99.17%'s register-value coverpoints are under re-measurement, OBS-069 correction — do not quote without that caveat.)* |
+| **W-13** | L1 `*_reg_assign` (92% of the L1 denominator) | Register *allocation* is a compiler property, not a DUT property; Vortex's GPR file is a uniformly-indexed banked RAM with no per-index logic | `riscvisacov/RISCVISACOV_STATUS.md` §6c — quote **436/479 = 91.02%** (94.80% weighted, EOTH-excluded), never the bare raw figure. *(Corrected 2026-09-07: this row previously said "42.6%/10.3%" — stale numbers from before the L1 gap-hunt campaign updated the headline in §1–§2 of this same document. Two different figures for the same waiver was itself the integrity bug. Corrected again 2026-09-20: the 2026-09-06-frozen 83.14% figure this row quoted was itself superseded the same day the freeze was lifted. Corrected again 2026-09-27: 99.17% (477/481) is SUPERSEDED — it was scored on a shim with a sample-timing race and cross-warp hart aliasing (OBS-069), both fixed commit `45f3d1420`; re-measured figure is 436/479 = 91.02%.)* |
 
 ---
 

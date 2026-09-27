@@ -15,7 +15,7 @@
 [![SIMT Generator](https://img.shields.io/badge/simtgen-SIMT--aware%20random%20stimulus-8957e5?style=flat-square)](#-simtgen--closing-the-simt-stimulus-gap)
 [![Coverage](https://img.shields.io/badge/Covergroup%20Bins-98.14%25-2da44e?style=flat-square)](#-results)
 [![Total](https://img.shields.io/badge/Total%20Coverage-94.6%25-2da44e?style=flat-square)](#-results)
-[![ISA Coverage](https://img.shields.io/badge/riscv--isacov%20(80%20cg)-behavioral%20477%2F481%20(re--measuring)-8957e5?style=flat-square)](#-results)
+[![ISA Coverage](https://img.shields.io/badge/riscv--isacov%20(80%20cg)-behavioral%20436%2F479%20(91.02%25)-8957e5?style=flat-square)](#-results)
 [![RTL/TB findings](https://img.shields.io/badge/Findings%20Logged-60%2B-c9510c?style=flat-square)](#-findings)
 
 [Why this exists](#-why-this-exists--the-gap) ·
@@ -261,7 +261,8 @@ Five banks; each is one consistent compile, verified by re-reading the banked co
 > than silently dropped. A smaller, fully reproducible sub-lineage of the same
 > `cov/isacov_gaphunt/` bank — the OBS-056 targeted gap-hunt (481 behavioral
 > bins, a strict subset of the 3,250 above) — WAS re-verified and improved this
-> session: **83.14% → 99.17% (477/481 bins, 99.57% weighted)**, over three rounds
+> session: **83.14% → 99.17% (477/481 bins, 99.57% weighted)** ⚠ **SUPERSEDED,
+> see below**, over three rounds
 > of new `isacov_fill` stimulus, re-banked and confirmed byte-exact each round
 > under `+LOCKSTEP +LOCKSTEP_LOADFEED` (final round: 11,644/11,644 matched, 0
 > mismatches). **4 bins remain honestly open**: 2 deliberately-deferred `jalr`
@@ -270,15 +271,16 @@ Five banks; each is one consistent compile, verified by re-reading the banked co
 > (lockstep clean rules out a DUT defect). See
 > `docs/riscvisacov/RISCVISACOV_STATUS.md` for the full before/after and the
 > real defects the exclusion pipeline's hits-invariant gate caught along the
-> way (OBS-068, OBS-069). Do not blend these two rows or treat 99.17% as having
-> superseded 82.71% — they are different bin-count scopes until the 3,250-row's
-> source is found.
+> way (OBS-068, OBS-069). Do not blend these two rows or treat 99.17% (SUPERSEDED)
+> as having superseded 82.71% — they are different bin-count scopes until the
+> 3,250-row's source is found.
 >
-> **⚠ 477/481 as measured. A shim sampling defect (OBS-069, correction
-> 2026-09-27) makes the register-value coverpoints untrustworthy; the figure is
-> under re-measurement. Opcode-reached (`cp_asm_count`) and immediate-field
-> bins are unaffected by the defect** (see
-> `docs/RTL_OBSERVATIONS.md` § OBS-069 CORRECTION).
+> **436/479 = 91.02% (94.80% weighted), re-measured 2026-09-27 on the fixed
+> shim (OBS-069); supersedes 477/481 = 99.17% (historical, SUPERSEDED —
+> that figure was scored on a shim with a sample-timing race and cross-warp
+> hart aliasing, both fixed in commit `45f3d1420`).** See
+> `docs/RTL_OBSERVATIONS.md` § OBS-069 FINAL ATTRIBUTION and
+> `docs/riscvisacov/RISCVISACOV_STATUS.md` for the full re-measurement.
 
 > **Coverage-exclusion integrity is enforced, not asserted.** Every waiver is
 > generated per-configuration from elaborated RTL parameters with a `file:line`

@@ -5,12 +5,13 @@ RISC-V instruction. This document lists every one of the 80 covergroups this pro
 actually builds and runs — what the instruction does, what the covergroup checks
 *in this project's build specifically* (not the vendor's full theoretical catalog —
 see §1), and its current measured status in the banked
-`vortex_uvm_env/cov/isacov_gaphunt/merged_excl_isa.ucdb` (2026-09-20, after the
-round-3 gap-hunt: 477/481 = 99.17%, see `RISCVISACOV_STATUS.md`). **⚠ 477/481 as
-measured. A shim sampling defect (OBS-069, correction 2026-09-27,
-`docs/RTL_OBSERVATIONS.md`) makes the register-value coverpoints untrustworthy; the
-figure is under re-measurement. Opcode-reached (`cp_asm_count`) and immediate-field
-bins are unaffected by the defect.**
+`vortex_uvm_env/cov/isacov_gaphunt_shimfix_20260927/merged_excl_isa.ucdb` (2026-09-27,
+after the OBS-069 shim fix: **436/479 = 91.02% (94.80% weighted), re-measured
+2026-09-27 on the fixed shim (OBS-069); supersedes 477/481 = 99.17% (historical,
+SUPERSEDED — see `RISCVISACOV_STATUS.md` § SUPERSEDED AGAIN 2026-09-27 and
+`docs/RTL_OBSERVATIONS.md` § OBS-069 FINAL ATTRIBUTION)**. The prior round-3 figure,
+477/481 = 99.17% (2026-09-20, `cov/isacov_gaphunt/`), was scored on a shim with a
+sample-timing race and cross-warp hart aliasing, both fixed commit `45f3d1420`.
 
 Source of truth for every row: `third_party/riscvISACOV/source/coverage/
 RV32I_coverage.svh` (RV32I, Imperas-authored, unmodified) and
@@ -80,9 +81,9 @@ contributes zero bins either way. Not counted, not waived — structurally inert
 | `jal` | rd = PC+4; PC += sext(imm21) (unconditional jump) | asm_count · rd sign · imm value (target address) | 4/4 ✅ — `imm_value/{neg,zero}` excluded, same OBS-068 mechanism as branches; `rd_sign/pos` also excluded on a *different* ground: `rd` holds a return address, and every kernel in this project links at a fixed base ≥`0x80000000`, so a real return address is always negative as a signed 32-bit value — `pos` can never occur regardless of stimulus. `rd_sign/zero` stays live and reachable (`j label`, the `rd=x0` pseudo-form of `jal`, reads x0 = 0) |
 | `jalr` | rd = PC+4; PC = (rs1 + sext(imm12)) & ~1 (indirect jump) | asm_count · rd/rs1 sign · imm value | **5/7 — 2 bins OPEN.** `rd_sign/pos` and `rs1_sign/{pos,zero}` excluded (same link-base argument as `jal`'s `rd`: both the return address and — in every case this corpus produces — the jump-through base are real code addresses, always ≥`0x80000000`). **`imm_value/{neg,pos}` is left genuinely open**: every compiled `jalr` in the corpus uses a zero displacement (`jalr x0,0(x1)`, i.e. a plain function-pointer call); closing it needs a hand-assembled nonzero-offset `jalr` landing on real code, judged not worth the correctness risk for 2 bins — deliberately deferred, not forgotten |
 | `lb` | rd = sext(mem8[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ |
-| `lbu` | rd = zext(mem8[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ |
+| `lbu` | rd = zext(mem8[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ (2026-09-27: `rd_sign/neg` now EUR-excluded — 0 hits on the fixed shim, confirming the zero-extension argument; see OBS-069 FINAL ATTRIBUTION) |
 | `lh` | rd = sext(mem16[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ |
-| `lhu` | rd = zext(mem16[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ — `rd_sign/neg` is architecturally impossible here too (a zero-extending 16-bit load can be at most `0xFFFF`, never negative as a 32-bit signed value) — this one is **NOT excluded**, see **OBS-069**: it measured 186 real hits after round-2 stimulus, and the exclusion pipeline's own hits-invariant gate refused a waiver attempt here. Left as a live, counted, unexplained bin rather than silenced — lockstep is byte-exact on the same run, which rules out a real DUT zero-extension defect but doesn't identify what *is* producing the hit |
+| `lhu` | rd = zext(mem16[rs1+imm12]) | asm_count · rd/rs1 sign · imm value | 7/7 ✅ — `rd_sign/neg` is architecturally impossible (a zero-extending 16-bit load can be at most `0xFFFF`, never negative as a 32-bit signed value). The 2026-09-20 waiver attempt was correctly REFUSED by the hits-invariant gate (186 real hits then) — root cause was the L1 shim's OBS-069 defect (sample-timing race), not the RTL. **FIXED commit `45f3d1420`, re-measured 2026-09-27: 0 hits, now EUR-excluded** — see OBS-069 FINAL ATTRIBUTION |
 | `lui` | rd = imm20 « 12 | asm_count · rd sign · imm value | 6/6 ✅ — `imm_value/neg` structurally excluded (same 20-bit-unsigned-magnitude reasoning as `auipc`) |
 | `lw` | rd = mem32[rs1+imm12] | asm_count · rd/rs1 sign · imm value | 7/7 ✅ |
 | `or` | rd = rs1 \| rs2 | asm_count · rd/rs1/rs2 sign | 10/10 ✅ |
@@ -152,9 +153,9 @@ Full trace and reasoning: `isacov_exclude.do` (EUR class, CSR-value block).
 | `csrrw` | t = CSR; CSR = rs1; rd = t (atomic swap) | asm_count · rd/rs1 sign | 8/8 ✅ |
 | `csrrs` | t = CSR; CSR = t \| rs1; rd = t (atomic set) | asm_count · rd/rs1 sign | 8/8 ✅ — `rs1_sign/neg` needed a dedicated forced call (register-form CSR traffic elsewhere in the corpus never uses a negative-valued mask register) |
 | `csrrc` | t = CSR; CSR = t & ~rs1; rd = t (atomic clear) | asm_count · rd/rs1 sign | 8/8 ✅ |
-| `csrrwi` | t = CSR; CSR = zimm; rd = t | asm_count · rd sign · imm(uimm) value | **7/8 — 1 bin OPEN.** `rd_sign/neg` (old CSR value negative before the write) did not close despite an `mscratch`-seeding sequence identical to the one that worked for `csrrsi` — root cause not found; lockstep byte-exact on the run rules out a DUT bug, most likely a code-generation/sequencing detail not yet isolated |
+| `csrrwi` | t = CSR; CSR = zimm; rd = t | asm_count · rd sign · imm(uimm) value | **8/8 ✅ (2026-09-27).** `rd_sign/neg` (old CSR value negative before the write) closed once the L1 shim's OBS-069 sample-timing race (H1) was fixed, commit `45f3d1420` — the mscratch-seeding sequence was always correct; the shim was reading a stale wire |
 | `csrrsi` | t = CSR; CSR = t \| zimm; rd = t | asm_count · rd sign · imm(uimm) value | 8/8 ✅ — closed via a forced `mscratch` (`CSR 0x340`, the one genuinely full-width read/write CSR on this RTL — `fflags`/`frm` are sub-32-bit and can never carry a sign) write-then-read sequence |
-| `csrrci` | t = CSR; CSR = t & ~zimm; rd = t | asm_count · rd sign · imm(uimm) value | **7/8 — 1 bin OPEN.** Same `rd_sign/neg` gap and same open root cause as `csrrwi` |
+| `csrrci` | t = CSR; CSR = t & ~zimm; rd = t | asm_count · rd sign · imm(uimm) value | **8/8 ✅ (2026-09-27).** Same fix as `csrrwi` — closed by the OBS-069 H1 shim fix, commit `45f3d1420` |
 
 **Why `mscratch` and not `fflags`/`frm`.** Every pre-existing CSR stimulus in this
 suite (`csr_probe`, `sfu_masks`) targets `fflags`/`frm` — real, architecturally
@@ -215,11 +216,16 @@ merged_excl_isa.ucdb`, 2026-09-20), not hand-summed from the per-instruction
 table — re-verify the same way if this file is updated after a future gap-hunt
 round.
 
+**Re-measured 2026-09-27 on the fixed shim (commit `45f3d1420`) — supersedes the row
+below it in full.** The 477/481 row is HISTORICAL (scored on the defective shim, OBS-069)
+and kept only for the record.
+
 | extension | instructions | live behavioral bins | status |
 |---|---:|---:|---|
-| RV32I | 39 | 301/303 | `jalr` imm (2 open, deliberately deferred) |
-| RV32M | 8 | 80/80 | ✅ complete |
-| RV32Zicsr | 6 | 46/48 | `csrrci`/`csrrwi` rd_sign/neg (2 open, attributed to OBS-069 shim defect, corrected 2026-09-27) |
-| RV32F | 26 | 50/50 | ✅ complete |
+| RV32I | 39 | 276/301 | 25 open (RV32I ALU/shift/logic rd/rs1/rs2-sign regressed to honest-0, OBS-069; `jalr` imm 2 deliberately deferred) |
+| RV32M | 8 | 70/80 | 10 open (`mul`/`mulh`/`mulhsu`/`mulhu` rd/rs1/rs2-sign regressed to honest-0, OBS-069) |
+| RV32Zicsr | 6 | 44/48 | `csrrci`/`csrrwi` rd_sign/neg now CORRECT (H1 fix); `csrrc`/`csrrw` rd/rs1-sign now honestly open (4 bins, OBS-069) |
+| RV32F | 26 | 46/50 | 4 open (`fcvt.s.w`/`fcvt.w.s`/`fmv.w.x` rd/rs1-sign regressed to honest-0, OBS-069) |
 | RV32Zifencei | 1 | excluded (structural, `OBS-050`) | — |
-| **Total** | **80** | **477/481** | **99.17% ⚠ register-value coverpoints under re-measurement (OBS-069 correction 2026-09-27)** |
+| **Total (current)** | **80** | **436/479** | **91.02% (94.80% weighted) — see `RISCVISACOV_STATUS.md` § SUPERSEDED AGAIN 2026-09-27** |
+| Total (2026-09-20, SUPERSEDED/historical) | 80 | 477/481 | 99.17% — scored on the defective shim, do not quote as current |

@@ -4153,3 +4153,111 @@ scored as legitimate stimulus coverage of a positive/zero CSR-immediate result.
 vs H3 by disabling each independently). Every L1 percentage published to date
 (project docs' 99.17%, and the earlier papers' 83.14%, both computed through this
 shim) must carry this caveat until E3 re-measures.
+
+## OBS-069 FINAL ATTRIBUTION — 2026-09-27: two real, independent shim defects, both fixed; re-measured 436/479 = 91.02%
+
+**Class:** TB/INSTRUMENTATION DEFECT, confirmed by measurement (not inference) — two
+separate mechanisms, both in `isacov/vortex_rvvi_shim.sv`. **Disposition: FIXED,
+commit `45f3d1420`.** This entry closes OBS-069; the RESOLUTION and CORRECTION
+entries above are kept intact as the diagnostic record.
+
+**H1 — sample-timing race, CONFIRMED.** `rvviTrace`'s `x_wdata`/`x_wb` fields are
+declared `wire` (`third_party/RVVI/source/host/rvvi/rvviTrace.sv:76-77`), driven by
+continuous assign off the shim's `r_x_wdata`/`r_x_wb` registers. `cov.sample()` reads
+them synchronously with no scheduling point of its own —
+`third_party/riscvISACOV/source/RISCV_coverage.svh:46-47`: `sample()`'s FIRST
+statement is `save_rvvi_data(...)`, which reads `this.rvvi.x_wdata[hart][issue][idx]`
+(the wire) directly, `RISCV_coverage_rvvi.svh:87`. So a blocking write to
+`r_x_wdata[h][ridx]` immediately followed by a synchronous read of the wire it feeds,
+with no delay in between, is a same-Active-region race whose outcome depends on
+simulator scheduling order, not the LRM. **Diagnostic proof (E1, R2 vs R0 on
+isacov_fill, same UCDB lineage as the counter-evidence above):** an unconditional
+`#0` inserted between the write and `cov.sample()` alone (no H2 change) flipped
+`csrrsi`/`csrrwi`/`csrrci` `cp_rd_sign` to the correct `neg` bin and dropped
+`rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` to 0 (the architecturally-impossible bin this
+entry was originally filed over). **Fix:** the `#0` is now unconditional in the
+committed shim.
+
+**H2 — cross-warp hart aliasing in the VENDOR's own trace history, CONFIRMED (and a
+prior fix attempt in this shim was proven ineffective before this one landed).** The
+old hart numbering, `hart = sid*SIMD_WIDTH + lane`, gave every WARP retiring on the
+same SIMD lane the SAME hart number. riscvISACOV keeps its OWN per-hart snapshot
+history in `traceDataQ[hart][issue]` (`RISCV_coverage_rvvi.svh:25`), and
+`add_rs1()`/`add_rs2()` read source-operand values from the PREVIOUS entry in that
+queue: `RISCV_instruction_base.svh:54` (`this.prev = traceDataQ[hart][issue][
+`SAMPLE_PREV]`), `:444` (`current.rs1_val = prev.x_wdata[get_gpr_num(...)]`), `:450`
+(same for `rs2_val`). `save_rvvi_data()` itself seeds every new snapshot from the
+prior one too (`RISCV_coverage_rvvi.svh:81`:
+`rvviData.x_wdata = traceDataQ[hart][issue][0].x_wdata`). So a different warp's
+retirement on the same hart silently supplies another warp's "previous" operand
+snapshot — real cross-warp data corruption, entirely inside vendor code this project
+does not modify. **A first fix attempt (E1, an in-shim `r_x_wdata_by_wid[wid][hart]`
+overlay presented onto the shared hart's register file before sampling) measured
+BIT-FOR-BIT IDENTICAL to not fixing it at all** (R3 == R2 on every bin) — because
+`add_rd()` only reads `current.x_wdata` for the register JUST written this
+retirement (never aliased, H1's domain), while the aliased read is `prev.x_wdata` for
+OTHER registers, which the overlay never touched. **The correct fix (E2) is
+structural, not a data copy:** key the hart itself on `(wid, sid, lane)`, so
+`NHART = NUM_WARPS*NUM_THREADS` and every warp gets its own row in `traceDataQ`.
+Verified before applying that this does not multiply covergroup instances — the
+`coverage` class and all 80 covergroups are instantiated once per shim regardless of
+`NHART` (`RISCV_coverage.svh:30-56`); `NHART` only sizes `rvviTrace`'s per-hart
+signal arrays and `traceDataQ`. **Diagnostic proof (E1, R5 vs R2 on isacov_fill):**
+exactly 17 `cp_rs1_sign`/`cp_rs2_sign` bins changed status (16 false-covered→0, 1
+false-uncovered→covered), **0** `cp_rd_sign` bins changed — precisely the family
+split H1 vs H2 predicts, since `cp_rd_sign` never reads `prev`.
+
+**H3 — inconclusive, not needed, and NOT refuted by the R4 lockstep run (correction
+to an earlier over-claim in this same investigation).** The lockstep scoreboard's LSU
+overlay OVERWRITES the commit-arb `data` field with the true LSU-probe value before
+any compare — it does not compare the two
+(`Vortex/sim/uvmsim/uvm_env/lockstep_scoreboard.svh:404-419`:
+`merged[lkey][lb.uuid][lrd].data[lgi] = lb.data[ll];`, gated separately at `:551,578`
+via its own `n_mm_loaddata` counter). So R4's `field_mismatch LOAD : 0` tests
+SimX-vs-(post-overlay DUT value), never commit-data-vs-LSU-data, and does **not**
+refute H3. Independently, this shim's own `+ISACOV_DEBUG_PC` print (raw commit-arb
+data) and `vx_lsu_probe.sv`'s matching print (raw LSU data) agreed at every one of
+128 occurrences of a debug PC — but that PC always loaded 0, which cannot
+discriminate "genuinely synchronous" from "coincidentally zero both ways." **Not
+pursued further: H1 alone already fixed every observed `cp_rd_sign` load symptom
+(R2), so an LSU overlay in the ISACOV shim was never required to close the defect
+this entry tracks.** OBS-002 (load data structurally stale at the commit-arb tap) may
+still be true as a general RTL/TB fact; it is simply not the active mechanism here.
+
+**Re-measurement (E3, 8-program core set: `vecadd_lite`, `fpu_test`, `div_edge`,
+`csr_probe`, `sfu_masks`, `isa_probe`, `fpu_mt`, `isacov_fill`+LOCKSTEP+LOADFEED; one
+compile; every run TEST PASSED, 0 UVM_ERROR, ISACOV word MISMATCHES 0, sampled>0;
+`vortex_uvm_env/cov/isacov_gaphunt_shimfix_20260927/`):**
+
+| stage | bins | coverage | weighted |
+|---|---|---|---|
+| raw | 1,381/6,469 | 21.34% | 52.92% |
+| + EUR (hits-invariant: 1,381→1,381 unchanged) | 1,381/6,430 | 21.48% | 57.03% |
+| **+ EOTH (current figure)** | **436/479** | **91.02%** | **94.80%** |
+
+`rv32i_{lbu,lhu}_cg/cp_rd_sign/neg` now independently read 0 hits and are EUR-excluded
+(zero-extending loads) — the 2026-09-20 waiver attempt this entry originally
+documented as correctly refused is now correctly re-applied.
+
+**45 bins changed covered-status vs the 477/481 lineage** (43 lost — false positives
+from H1/H2 — 2 gained — `csrrci`/`csrrwi` `cp_rd_sign/neg` now correctly `neg`; net
+−41 = 477−436, exact): 16 `cp_rd_sign` bins attributable to H1, 19 `cp_rs1_sign` + 10
+`cp_rs2_sign` = 29 bins attributable to H2, 0 `cp_imm_value` bins (unaffected, as
+predicted — `cp_imm_value` reads the disassembly string via `get_imm()`, never
+`x_wdata`). **43 bins remain open**: the 41 regressed register-value bins above
+(RV32I `andi`,`auipc`,`or`,`ori`,`sll`,`slt`,`slti`,`sra`,`srl`,`xor`; branches
+`bge`,`blt`,`bltu`; RV32M `mul`,`mulh`,`mulhsu`,`mulhu`; RV32F `fcvt.s.w`,
+`fcvt.w.s`,`fmv.w.x`; Zicsr `csrrc`,`csrrw`) plus the 2 unrelated, pre-existing,
+deliberately-deferred `rv32i_jalr_cg/cp_imm_value` neg/pos bins. **These 41 are not a
+regression** — they were never legitimately covered; closing them for real needs
+targeted stimulus, not a shim fix.
+
+**Published-paper exposure, flagged not fixed.** The published papers' 83.14% figure
+was computed through the same defective shim and is affected by the same two
+mechanisms. **Deferred decision, not acted on here** — `docs/paper/*.tex` is
+untouched by this entry; see `docs/INDUSTRIAL_TRANSFORMATION_PLAN.md`'s "Deferred
+decisions" for the erratum/republish call.
+
+**Fix commit:** `45f3d1420` (Vortex submodule) — `isacov/vortex_rvvi_shim.sv`,
+`tb/vx_lsu_probe.sv` (LSU debug print only, no functional change). EUR exclusion:
+`e28126349` — `scripts/isacov_exclude.do`.
