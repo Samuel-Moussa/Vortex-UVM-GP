@@ -4265,7 +4265,8 @@ decisions" for the erratum/republish call.
 ## OBS-070 — `+LOCKSTEP_LOADFEED` defers the end-state compare past the negative tests' own synchronous check, making them fail for the wrong reason ⟨2026-09-27⟩
 
 **Class:** TB/INSTRUMENTATION — a real component interaction, not a DUT defect.
-**Disposition:** worked around (guard-scoped, not a code fix to the negative tests).
+**Disposition: FIXED, commit `f7a4cc532` (2026-09-27/2026-10-01).** The guard-scoped
+workaround below is HISTORICAL — kept for the record, superseded by the proper fix.
 
 **Found while wiring Block 3 B1** (making `LOCKSTEP=1 LOCKSTEP_LOADFEED=1` the
 suite-wide default). `negative_result_test`/`negative_dropped_store_test` call
@@ -4287,10 +4288,43 @@ anything is broken).
 with `env -u LOCKSTEP -u LOCKSTEP_LOADFEED` → `*** TEST PASSED ***`, exit 0, fault
 detected normally.
 
-**Disposition:** these two guards test the end-state scoreboard specifically, not
-lockstep, so `scripts/run_suite.sh`'s guard phase (Block 3 B2) runs them with
-`env -u LOCKSTEP -u LOCKSTEP_LOADFEED` explicitly, overriding the suite-wide
-`SUITE_LOCKSTEP=1` default. **Open, not fixed at the test-class level**: a cleaner
-fix would make `check_results()` await the deferred compare (e.g. poll
-`endstate_compared`) so these tests work correctly under lockstep too, but that is
-scope beyond wiring lockstep into the regression and is left for later.
+**Original workaround (2026-09-27, superseded):** these two guards test the
+end-state scoreboard specifically, not lockstep, so `scripts/run_suite.sh`'s guard
+phase (Block 3 B2) ran them with `env -u LOCKSTEP -u LOCKSTEP_LOADFEED` explicitly,
+overriding the suite-wide `SUITE_LOCKSTEP=1` default.
+
+**Proper fix (2026-10-01), commit `f7a4cc532`.** `negative_result_test.svh` and
+`negative_dropped_store_test.svh`'s `check_results()` now only confirms component
+availability; the real fault-detection verdict (unchanged logic) moved into a
+`report_phase()` override, emitted BEFORE `super.report_phase(phase)` so the base
+class's final PASSED/FAILED print reflects it. UVM function phases execute
+bottom-up — the scoreboard (`env.m_scoreboard`, a deeper child) has always finished
+its own `report_phase` (including the deferred `compare_all_written()`,
+`vortex_scoreboard.svh:941-953`) by the time the test's `report_phase` runs,
+regardless of whether `+LOCKSTEP_LOADFEED` deferred the compare or not. Same
+pattern `kernel_launch_test` already used for its own deferred non-vacuity check
+(`lockstep_vacuity_deferred`, `kernel_launch_test.svh:237-329`) — this was always
+the established idiom in this codebase for a check that depends on a
+later-completing child, the negative tests just hadn't been updated to it.
+
+`run_suite.sh`'s guard phase no longer overrides LOCKSTEP/LOCKSTEP_LOADFEED for
+these two guards — they now run with whatever the suite exports, exercising the
+same deferred-compare path as the rest of the regression.
+
+**Verified, not assumed:** `negative_result_test`/`negative_dropped_store_test` on
+`vecadd_lite` PASS under full `LOCKSTEP=1 LOCKSTEP_LOADFEED=1` (fresh compile) and
+under `SUITE_LOCKSTEP=0`. A forced-green check (temporarily commenting out the
+`inject_fault=1` arming line, recompiling, confirming `*** TEST FAILED ***` for the
+right reason, then reverting byte-identical and recompiling back) correctly
+produced `GUARD FAILED: negative_result_test did not detect the injected fault` +
+suite exit 1 for that one guard, with the other two guards unaffected. Default-build
+`vecadd_lite` unaffected: 9908/9915 cycles, `*** TEST PASSED ***`.
+
+**`misalign_neg` — still GUARD MISSING, not fabricated.** No negative test for
+misaligned access exists anywhere in this codebase (confirmed again this session).
+The RTL mechanism that WOULD need to be the target of such a test is
+`` `RUNTIME_ASSERT `` at `Vortex/hw/rtl/core/VX_lsu_slice.sv:185-191` — a
+simulation-only checker (not a resumable hardware trap, OBS-013) that fires on any
+misaligned LSU access. A real `misalign_neg` guard would need a kernel that
+deliberately issues one and a check that this assertion fires; out of scope here,
+reported honestly as missing rather than invented or silently dropped.
