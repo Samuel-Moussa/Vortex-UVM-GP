@@ -99,3 +99,9 @@ samuel_all_branches.txt
 *.pptx
 Vortex UVM - Graduation Presentation*.pdf
 graphify-out/
+
+# local-only artefacts
+third_party/
+*.rar
+*.lnk
+*.spl

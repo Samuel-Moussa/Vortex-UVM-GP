@@ -19,9 +19,8 @@ LOCKSTEP SUITE IS NOT COMPLETE, NOTHING IS BANKED FROM IT.** Supersedes "BLOCK 3
 - Suite of 2026-10-01 (`results/run_suite_logs_1CL_lockstep_20261001/suite.log`): 88 `TEST PASSED`
   lines, 0 `FAILED`, stops at `cache_tier`; no verdict line, guard phase not reached, no bank.
   So sign-off 7.3/7.4 are NOT yet demonstrated.
-- NEXT: (1) `run_suite.sh` reports `misalign_neg` as GUARD MISSING, which is wrong: the kernel is
-  `Vortex/tests/kernel/misalign_neg/` (must end TEST FAILED, RTL assert); wire it as guard 4 and
-  correct OBS-070. (2) Re-run the suite, bank to a new `cov/bank_1CL_*_lockstep/`. (3) Sign-off docs.
+- `misalign_neg` is now guard 4 of `run_suite.sh`; guard phase alone: 4/4 fired (2026-12-25).
+- NEXT: (1) Re-run the suite, bank to a new `cov/bank_1CL_*_lockstep/`. (2) Sign-off docs.
 
 **▶▶▶▶▶▶▶ RESUME HERE — 2026-09-27 (LATER). BLOCKS 2 (E1/E2/E3) AND THE EUR EXCLUSION DONE;
 DOC SWEEP LANDED. BLOCK 3 (B1-B4, lockstep-in-regression) NEXT.** Supersedes the block below it

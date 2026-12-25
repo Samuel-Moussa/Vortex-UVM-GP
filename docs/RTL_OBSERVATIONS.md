@@ -4328,3 +4328,11 @@ simulation-only checker (not a resumable hardware trap, OBS-013) that fires on a
 misaligned LSU access. A real `misalign_neg` guard would need a kernel that
 deliberately issues one and a check that this assertion fires; out of scope here,
 reported honestly as missing rather than invented or silently dropped.
+
+### OBS-070 CORRECTION — 2026-12-25: `misalign_neg` exists and is now guard 4
+
+The "GUARD MISSING" statements above are wrong. The guard is a kernel, not a test class:
+`Vortex/tests/kernel/misalign_neg/main.cpp` (one misaligned `lhu`; must end
+`TEST FAILED` on the `VX_lsu_slice.sv` `RUNTIME_ASSERT`). The earlier search looked only under
+`sim/uvmsim`. `run_suite.sh` now runs it in the guard phase; `SUITE_ONLY_GUARDS=1` shows all
+4 guards firing (lockstep negatives exit 2, the two injection tests report detection).
