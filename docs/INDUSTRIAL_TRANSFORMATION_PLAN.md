@@ -11,6 +11,18 @@
 
 > Samuel `/compact`s every phase to save credits. This block is the cold-start entry point: a fresh session reads it and continues without re-deriving. Keep it current — when a milestone lands, move the marker and record what changed.
 
+**▶▶▶▶▶▶▶▶ RESUME HERE — 2026-12-25. BLOCKS 1-3 DONE AND PUSHED (origin). THE COMBINED 1CL
+LOCKSTEP SUITE IS NOT COMPLETE, NOTHING IS BANKED FROM IT.** Supersedes "BLOCK 3 NEXT" below.
+- Pushed: outer `cfdd254`, submodule `aabc27742`. Landed: B1-B4 (`81989ba85`), OBS-070 fix
+  (`f7a4cc532`), probes G-8/G-2/G-5/G-10 (`e1631df1a`..`aabc27742`), exercised on `vecadd_lite`
+  only (G-10 also a 2CL smoke).
+- Suite of 2026-10-01 (`results/run_suite_logs_1CL_lockstep_20261001/suite.log`): 88 `TEST PASSED`
+  lines, 0 `FAILED`, stops at `cache_tier`; no verdict line, guard phase not reached, no bank.
+  So sign-off 7.3/7.4 are NOT yet demonstrated.
+- NEXT: (1) `run_suite.sh` reports `misalign_neg` as GUARD MISSING, which is wrong: the kernel is
+  `Vortex/tests/kernel/misalign_neg/` (must end TEST FAILED, RTL assert); wire it as guard 4 and
+  correct OBS-070. (2) Re-run the suite, bank to a new `cov/bank_1CL_*_lockstep/`. (3) Sign-off docs.
+
 **▶▶▶▶▶▶▶ RESUME HERE — 2026-09-27 (LATER). BLOCKS 2 (E1/E2/E3) AND THE EUR EXCLUSION DONE;
 DOC SWEEP LANDED. BLOCK 3 (B1-B4, lockstep-in-regression) NEXT.** Supersedes the block below it
 on the L1 number only — that block's Gate-0/§7.5/OBS-061 findings still stand.
